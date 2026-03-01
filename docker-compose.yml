@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  parler-tts-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: parler-tts-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount data directory for output audio files
+      - ./data:/data
+      # Mount config directory for models (optional - downloads if not present)
+      - ./config:/config
+    environment:
+      # API Configuration
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - API_WORKERS=1
+      
+      # Model Configuration
+      - MODEL_LOCAL_PATH=/config/models/indic-parler-tts
+      - MODEL_HF_PATH=ai4bharat/indic-parler-tts
+      
+      # Device Configuration (optional - auto-detects if not set)
+      # - DEVICE=cuda  # or mps, cpu
+      
+      # Request Handling
+      - MAX_CONCURRENT_REQUESTS=4
+      - MAX_PROMPT_LENGTH=2000
+      - MAX_DESCRIPTION_LENGTH=500
+      - REQUEST_TIMEOUT=300
+      
+      # Output Configuration
+      - DATA_DIR=/data
+      - DEFAULT_OUTPUT_FORMAT=wav
+      
+      # Logging
+      - LOG_LEVEL=INFO
+    
+    # For CUDA GPU support (uncomment if using NVIDIA GPU)
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    
+    restart: unless-stopped
+    
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+# Optional: Add nginx reverse proxy
+# networks:
+#   tts-network:
+#     driver: bridge
