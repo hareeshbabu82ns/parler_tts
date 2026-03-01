@@ -1,6 +1,6 @@
 """Request and response schemas for the TTS API."""
 
-from typing import Optional, Literal
+from typing import Optional, Literal, List
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -68,6 +68,8 @@ class TTSResponse(BaseModel):
         None, description="Generated audio filename")
     file_path: Optional[str] = Field(
         None, description="Full path to generated file")
+    download_url: Optional[str] = Field(
+        None, description="URL to download the generated audio file")
     duration_seconds: Optional[float] = Field(
         None, description="Audio duration in seconds")
     generation_time_seconds: Optional[float] = Field(
@@ -111,3 +113,21 @@ class ErrorResponse(BaseModel):
     message: str = Field(..., description="Error message")
     details: Optional[dict] = Field(
         None, description="Additional error details")
+
+
+class FileItem(BaseModel):
+    """Metadata for a single generated audio file."""
+
+    filename: str = Field(..., description="Audio filename")
+    size_bytes: int = Field(..., description="File size in bytes")
+    created_at: float = Field(...,
+                              description="Creation timestamp (Unix epoch)")
+    download_url: str = Field(..., description="URL to download the file")
+
+
+class FileListResponse(BaseModel):
+    """Response model listing generated audio files."""
+
+    files: List[FileItem] = Field(...,
+                                  description="List of generated audio files")
+    total: int = Field(..., description="Total number of files")

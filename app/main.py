@@ -9,7 +9,7 @@ from typing import AsyncGenerator
 
 import soundfile as sf
 import numpy as np
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response, Request
 from fastapi.responses import StreamingResponse, FileResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +20,9 @@ from app.schemas import (
     TTSResponse,
     HealthResponse,
     InfoResponse,
-    ErrorResponse
+    ErrorResponse,
+    FileItem,
+    FileListResponse
 )
 from app.model_manager import model_manager
 from app.worker import worker_pool
@@ -146,7 +148,7 @@ async def get_info():
 
 
 @app.post("/generate", response_model=TTSResponse, tags=["TTS"])
-async def generate_audio(request: TTSRequest):
+async def generate_audio(request: TTSRequest, http_request: Request):
     """
     Generate audio from text prompt and voice description.
 
@@ -186,6 +188,10 @@ async def generate_audio(request: TTSRequest):
         duration = len(audio_array) / sampling_rate
         generation_time = time.time() - start_time
 
+        # Build download URL
+        base_url = str(http_request.base_url).rstrip("/")
+        download_url = f"{base_url}/download/{filename}"
+
         logger.info(
             f"Generated audio: {filename} "
             f"(duration: {duration:.2f}s, generation: {generation_time:.2f}s)"
@@ -196,6 +202,7 @@ async def generate_audio(request: TTSRequest):
             message="Audio generated successfully",
             filename=filename,
             file_path=file_path,
+            download_url=download_url,
             duration_seconds=round(duration, 2),
             generation_time_seconds=round(generation_time, 2)
         )
@@ -302,6 +309,63 @@ async def download_audio(filename: str):
         media_type=media_type,
         filename=filename
     )
+
+
+@app.get("/files", response_model=FileListResponse, tags=["TTS"])
+async def list_files(http_request: Request):
+    """
+    List all previously generated audio files, newest first.
+    """
+    audio_extensions = {".wav", ".mp3", ".ogg"}
+    base_url = str(http_request.base_url).rstrip("/")
+    items: list[FileItem] = []
+
+    if os.path.isdir(settings.data_dir):
+        for entry in os.scandir(settings.data_dir):
+            if not entry.is_file():
+                continue
+            _, ext = os.path.splitext(entry.name)
+            if ext.lower() not in audio_extensions:
+                continue
+            stat = entry.stat()
+            items.append(FileItem(
+                filename=entry.name,
+                size_bytes=stat.st_size,
+                created_at=stat.st_ctime,
+                download_url=f"{base_url}/download/{entry.name}"
+            ))
+
+    items.sort(key=lambda f: f.created_at, reverse=True)
+    return FileListResponse(files=items, total=len(items))
+
+
+@app.delete("/files/{filename}", tags=["TTS"])
+async def delete_file(filename: str):
+    """
+    Delete a previously generated audio file.
+
+    Args:
+        filename: Name of the audio file to delete
+    """
+    filename = os.path.basename(filename)
+
+    # Only allow deletion of supported audio file types
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in {".wav", ".mp3", ".ogg"}:
+        raise HTTPException(status_code=400, detail="Only audio files can be deleted")
+
+    file_path = os.path.join(settings.data_dir, filename)
+
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    try:
+        os.remove(file_path)
+        logger.info(f"Deleted audio file: {filename}")
+        return {"success": True, "message": f"Deleted {filename}"}
+    except Exception as e:
+        logger.error(f"Failed to delete {filename}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":
